@@ -1,0 +1,76 @@
+<!doctype html><html lang="en"><head><title>AICON Partners · Admin</title><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="assets/logo.jpg"><link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700&family=Sora:wght@500;600&display=swap" rel="stylesheet"><link rel="stylesheet" href="style.css"><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script><script src="config.js"></script></head><body>
+<section id="login" class="login">
+ <div class="hero"><div><h1>Every project and hour, in view.</h1><p>Review daily reports, download files and track attendance across the studio.</p></div></div>
+ <form id="lf" class="lbox"><img class="lg" src="assets/logo.jpg" alt="AICON"><h2>Admin sign in</h2><p class="mut">Administrator accounts only.</p>
+  <label>Email<input id="em" type="email" autocomplete="username" required></label>
+  <label>Password<input id="pw" type="password" autocomplete="current-password" required></label>
+  <div id="le" class="err" role="alert"></div><button class="btn">Sign in</button></form>
+</section>
+<div id="app" hidden>
+ <header class="top"><img class="mini" src="assets/logo.jpg" alt="AICON">
+  <nav class="tabs"><button data-t="ov" class="on">Overview</button><button data-t="rp">Daily reports</button><button data-t="at">Attendance</button><button data-t="st">Office location</button></nav>
+  <div class="user"><span id="un"></span><button id="out" class="btn ghost sm">Sign out</button></div></header>
+ <main class="wrap">
+  <div id="fb" class="card fbar" hidden>
+   <label>Employee<select id="fe"><option value="">All employees</option></select></label>
+   <label>From<input id="ff" type="date"></label><label>To<input id="ft" type="date"></label>
+   <label id="fpl">Project<input id="fp" list="pl" placeholder="Any project"><datalist id="pl"></datalist></label>
+   <button id="fr" class="btn ghost">Clear filters</button><button id="fx" class="btn">Export CSV</button></div>
+  <section id="t-ov"><div class="stats" id="stats"></div><div class="card" style="margin-top:20px"><h3>Today, by employee</h3><div id="eo"></div></div></section>
+  <section id="t-rp" hidden><div class="card"><div class="tw"><table><thead><tr><th>Date<th>Employee<th>Project<th>Tasks completed<th>Files<tbody id="rb"></tbody></table></div><p id="rn" class="mut" style="margin-top:12px"></p></div></section>
+  <section id="t-at" hidden><div class="card"><div class="tw"><table><thead><tr><th>Employee<th>Day<th>Date<th>Arrival<th>Departure<th>Total hours<th>Distance from office<tbody id="ab"></tbody></table></div><p id="an" class="mut" style="margin-top:12px"></p></div></section>
+   <section id="t-st" hidden><form id="sf" class="card"><h3>Check-in location</h3><p class="mut" style="margin-bottom:14px">Employees can only check in within the radius below. Stand at the office and press “Use my current location” to fill in the coordinates.</p><div class="grid2">
+   <label>Place name<input id="sn"></label><label>Allowed radius (meters)<input id="sr" type="number" min="30" max="2000"></label>
+   <label>Latitude<input id="sla" type="number" step="any"></label><label>Longitude<input id="sln" type="number" step="any"></label>
+   <label class="span2" style="grid-template-columns:auto 1fr;align-items:center"><input id="se" type="checkbox" style="width:auto">Require employees to be at this location to check in</label>
+   <div class="span2 row"><button type="button" id="gp" class="btn ghost">Use my current location</button><button class="btn">Save location</button></div></div></form></section>
+ </main></div>
+<div id="mo" class="ov" hidden><div class="md"><button id="mx" class="x" aria-label="Close">×</button><div id="mb"></div></div></div>
+<script>
+let emps=[],tab='ov',data=[];
+const nm=id=>(emps.find(e=>e.id===id)||{}).full_name||'Unknown';
+sb.auth.getSession().then(({data})=>data.session&&start(data.session.user));
+$('#lf').onsubmit=async e=>{e.preventDefault();$('#le').textContent='';const {data,error}=await sb.auth.signInWithPassword({email:$('#em').value.trim(),password:$('#pw').value});if(error)return $('#le').textContent='Sign in failed: '+error.message;start(data.user)};
+$('#out').onclick=async()=>{await sb.auth.signOut();location.reload()};
+async function start(u){const {data:p}=await sb.from('profiles').select('*').eq('id',u.id).single();
+ if(!p||p.role!=='admin'){await sb.auth.signOut();$('#le').textContent='This account does not have admin access.';return}
+ $('#login').hidden=true;$('#app').hidden=false;$('#un').textContent=p.full_name;
+ const {data:l}=await sb.from('profiles').select('id,full_name,email').eq('role','employee').order('full_name');emps=l||[];
+ $('#fe').innerHTML='<option value="">All employees</option>'+emps.map(e=>`<option value="${e.id}">${esc(e.full_name)}</option>`).join('');
+ const {data:pr}=await sb.from('reports').select('project_name').limit(1000);$('#pl').innerHTML=[...new Set((pr||[]).map(r=>r.project_name))].map(x=>`<option value="${esc(x)}">`).join('');
+ show('ov')}
+function show(t){tab=t;$$('.tabs button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));['ov','rp','at','st'].forEach(x=>$('#t-'+x).hidden=x!==t);$('#fb').hidden=t==='ov'||t==='st';$('#fpl').hidden=t==='at';load()}
+$$('.tabs button').forEach(b=>b.onclick=()=>show(b.dataset.t));
+['fe','ff','ft','fp'].forEach(i=>$('#'+i).addEventListener('change',load));$('#fp').addEventListener('input',()=>{clearTimeout(window.d);window.d=setTimeout(load,350)});
+$('#fr').onclick=()=>{['fe','ff','ft','fp'].forEach(i=>$('#'+i).value='');load()};
+const V=()=>({e:$('#fe').value,f:$('#ff').value,t:$('#ft').value,p:$('#fp').value.trim()});
+function load(){tab==='ov'?ov():tab==='rp'?rep():tab==='st'?stg():att()}
+async function ov(){const d=today();const [a,r]=await Promise.all([sb.from('attendance').select('*').eq('work_date',d),sb.from('reports').select('user_id,project_name').eq('report_date',d)]);
+ const A=a.data||[],R=r.data||[];const inn=A.length,rep=new Set(R.map(x=>x.user_id)).size;
+ $('#stats').innerHTML=[['Employees',emps.length],['Checked in today',inn],['Reports today',R.length],['Not reported yet',Math.max(0,emps.length-rep)]].map(([l,n])=>`<div class="card stat"><b>${n}</b><span class="mut">${l}</span></div>`).join('');
+ $('#eo').innerHTML=emps.map(e=>{const x=A.find(z=>z.user_id===e.id),rs=R.filter(z=>z.user_id===e.id);
+  const s=!x?'<span class="pill bad">Not in</span>':x.check_out?`<span class="pill ok">Left ${fmtT(x.check_out)}, ${hrs(x.total_hours)}</span>`:`<span class="pill t">Working since ${fmtT(x.check_in)}</span>`;
+  return `<div class="emp" data-e="${e.id}"><b>${esc(e.full_name)}</b><div class="row">${s}${rs.length?`<span class="pill ok">${rs.length} report(s): ${esc([...new Set(rs.map(z=>z.project_name))].join(', '))}</span>`:'<span class="pill warn">No report yet</span>'}</div></div>`}).join('')||'<p class="mut">No employees yet. Create users in Supabase to see them here.</p>'}
+$('#eo').onclick=e=>{const r=e.target.closest('[data-e]');if(r){$('#fe').value=r.dataset.e;show('rp')}};
+async function rep(){const f=V();let q=sb.from('reports').select('*').order('report_date',{ascending:false}).order('created_at',{ascending:false}).limit(500);
+ if(f.e)q=q.eq('user_id',f.e);if(f.f)q=q.gte('report_date',f.f);if(f.t)q=q.lte('report_date',f.t);if(f.p)q=q.ilike('project_name','%'+f.p+'%');
+ const {data:d,error}=await q;if(error)return toast(error.message,1);data=d;
+ $('#rb').innerHTML=d.map((r,i)=>`<tr data-i="${i}"><td>${fmtD(r.report_date)}<td>${esc(nm(r.user_id))}<td>${esc(r.project_name)}<td class="cl">${esc(r.tasks_completed)}<td>${(r.files||[]).length?`<span class="pill t">${r.files.length}</span>`:'<span class="mut">None</span>'}`).join('');
+ $('#rn').textContent=d.length?d.length+' report(s). Select a row to read it and download its files.':'No reports match these filters. Clear the filters or widen the date range.'}
+async function att(){const f=V();let q=sb.from('attendance').select('*').order('work_date',{ascending:false}).limit(1000);
+ if(f.e)q=q.eq('user_id',f.e);if(f.f)q=q.gte('work_date',f.f);if(f.t)q=q.lte('work_date',f.t);
+ const {data:d,error}=await q;if(error)return toast(error.message,1);data=d;
+ $('#ab').innerHTML=d.map(r=>`<tr><td>${esc(nm(r.user_id))}<td>${dayN(r.work_date)}<td>${fmtD(r.work_date)}<td>${fmtT(r.check_in)}<td>${r.check_out?fmtT(r.check_out):'<span class="pill warn">Still working</span>'}<td><b>${hrs(r.total_hours)}</b><td class="mut">${r.check_in_distance_m!=null?r.check_in_distance_m+' m':'—'}`).join('');
+ const tot=d.reduce((s,r)=>s+Number(r.total_hours||0),0);$('#an').textContent=d.length?`${d.length} record(s), ${hrs(tot)} worked in total.`:'No attendance records match these filters.'}
+$('#rb').onclick=e=>{const r=e.target.closest('[data-i]');if(!r)return;const x=data[r.dataset.i],n=(x.files||[]).length;
+ $('#mb').innerHTML=`<h2>${esc(x.project_name)}</h2><p class="mut">${esc(nm(x.user_id))}, ${dayN(x.report_date)} ${fmtD(x.report_date)}</p>${repHTML(x)}${n>1?'<button id="all" class="btn sm" style="margin-top:18px">Download all '+n+' files</button>':''}`;$('#mo').hidden=false;
+ if(n>1)$('#all').onclick=async()=>{for(const f of x.files){await dl(f.path,f.name);await new Promise(r=>setTimeout(r,700))}}};
+$('#mx').onclick=()=>$('#mo').hidden=true;$('#mo').onclick=e=>{if(e.target.id==='mo')$('#mo').hidden=true};document.onkeydown=e=>{if(e.key==='Escape')$('#mo').hidden=true};
+$('#fx').onclick=()=>{const rows=tab==='rp'?[['Date','Employee','Project','Tasks completed','Description','In progress','Challenges','Next day','Links','Notes','Files']].concat(data.map(r=>[r.report_date,nm(r.user_id),r.project_name,r.tasks_completed,r.work_description,r.tasks_in_progress,r.challenges,r.tasks_next_day,r.links,r.notes,(r.files||[]).length])):[['Employee','Day','Date','Arrival','Departure','Total hours','Distance (m)']].concat(data.map(r=>[nm(r.user_id),dayN(r.work_date),r.work_date,fmtT(r.check_in),fmtT(r.check_out),r.total_hours??'',r.check_in_distance_m??'']));
+ const c=rows.map(r=>r.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(',')).join('\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+c],{type:'text/csv'}));a.download='aicon-'+(tab==='rp'?'reports':'attendance')+'.csv';a.click()};
+async function stg(){const {data:s}=await sb.from('office_settings').select('*').eq('id',1).single();if(!s)return;$('#sn').value=s.name||'';$('#sr').value=s.radius_m;$('#sla').value=s.lat??'';$('#sln').value=s.lng??'';$('#se').checked=s.enabled}
+$('#gp').onclick=()=>navigator.geolocation.getCurrentPosition(p=>{$('#sla').value=p.coords.latitude.toFixed(6);$('#sln').value=p.coords.longitude.toFixed(6);toast('Location filled in. Press Save location.')},()=>toast('Allow location access in your browser to use this.',1),{enableHighAccuracy:true,timeout:15000});
+$('#sf').onsubmit=async e=>{e.preventDefault();const lat=parseFloat($('#sla').value),lng=parseFloat($('#sln').value),en=$('#se').checked;if(en&&(isNaN(lat)||isNaN(lng)))return toast('Enter the latitude and longitude first.',1);
+ const {data,error}=await sb.from('office_settings').update({name:$('#sn').value.trim()||'Office',radius_m:parseInt($('#sr').value)||150,lat:isNaN(lat)?null:lat,lng:isNaN(lng)?null:lng,enabled:en}).eq('id',1).select();
+ if(error||!data.length)return toast(error?error.message:'Could not save. Run the location SQL update first.',1);toast('Location saved.')};
+</script></body></html>
